@@ -61,6 +61,19 @@ module "eks" {
 
   enable_cluster_creator_admin_permissions = true
 
+  # The module opens only ports above 1024 between nodes. Substrate's API and
+  # its egress gateway listen on 443, and agents call them from any node.
+  node_security_group_additional_rules = {
+    ingress_self_https = {
+      description = "Node to node HTTPS"
+      protocol    = "tcp"
+      from_port   = 443
+      to_port     = 443
+      type        = "ingress"
+      self        = true
+    }
+  }
+
   addons = {
     coredns    = {}
     kube-proxy = {}

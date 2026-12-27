@@ -59,20 +59,32 @@ def show_list(fleet: dict) -> None:
     print(f"{len(fleet['cases'])} cases, {awake} awake")
 
 
+def open_case(text: str) -> dict | str:
+    """The turn, or the error, so that one failed case doesn't hide the others."""
+    try:
+        return call("POST", "/cases", {"text": text})
+    except SystemExit as e:
+        return str(e)
+
+
 def open_fleet(count: int) -> None:
     """Open many cases at once and watch them share the workers."""
     text = "My tent from order NW-1042 arrived with a broken pole. I want a refund."
     started = time.time()
     with ThreadPoolExecutor(count) as pool:
-        turns = list(pool.map(lambda _: call("POST", "/cases", {"text": text}), range(count)))
+        results = list(pool.map(lambda _: open_case(text), range(count)))
+    turns = [result for result in results if isinstance(result, dict)]
+    errors = [result for result in results if isinstance(result, str)]
     for turn in turns:
         show(turn)
     workers = {turn["worker"] for turn in turns}
     tokens = {turn["state"]["memory_token"] for turn in turns}
     print(
-        f"\n{count} cases on {len(workers)} workers in {time.time() - started:.0f}s, "
+        f"\n{len(turns)} cases on {len(workers)} workers in {time.time() - started:.0f}s, "
         f"{len(tokens)} separate memories"
     )
+    if errors:
+        sys.exit("\n".join([f"{len(errors)} of {count} cases failed", *errors]))
 
 
 def main() -> None:
