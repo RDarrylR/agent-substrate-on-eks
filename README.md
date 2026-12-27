@@ -81,6 +81,24 @@ python3 scripts/desk.py approve case-1a2b3c
 `memory_token` in the agent's state is a random value that exists only in the agent's
 RAM. If it is the same after a sleep, you are talking to the same process.
 
+## Look inside the cluster
+
+`kubectl ate` is Substrate's own CLI. Build it from the commit that is deployed:
+
+```sh
+(cd .build/substrate && go install ./cmd/kubectl-ate)
+export PATH="$(go env GOPATH)/bin:$PATH"
+
+kubectl get pods -n ate-system
+kubectl get pods,workerpools -n casedesk
+kubectl ate get workers
+kubectl ate get actors -a casedesk
+kubectl ate get actor-templates -a casedesk
+```
+
+It signs in as the shared `ate-client` ServiceAccount, which Terraform makes an owner of
+the Substrate API. That is fine for a demo and too much for a shared cluster.
+
 ## Tests
 
 ```sh

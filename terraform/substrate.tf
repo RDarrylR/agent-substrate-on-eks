@@ -167,7 +167,9 @@ resource "helm_release" "substrate" {
       authorization = {
         # The desk creates its atespace, so it owns the API. Production: create
         # atespaces separately and give the service the editor role on its own.
-        bootstrapOwners = [local.desk_spiffe_id]
+        # ate-client is the identity that `kubectl ate` uses by default. Anyone who
+        # can create a token for it owns the API, so leave it out in production.
+        bootstrapOwners = [local.desk_spiffe_id, "system:serviceaccount:ate-system:ate-client"]
       }
     }
 
