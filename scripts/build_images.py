@@ -4,12 +4,16 @@ build_images.py substrate   the Agent Substrate images, with its own ate-setup
 build_images.py demo        one of the demo's own images
 """
 
+import fcntl
 import os
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 AWS_REGION = os.environ["AWS_REGION"]
 REGISTRY = os.environ["REGISTRY"]
+LOGIN_LOCK = Path(tempfile.gettempdir()) / "casedesk-docker-login.lock"
 
 
 def run(*command: str, **kwargs) -> None:
@@ -23,7 +27,11 @@ def log_in() -> None:
         check=True,
         capture_output=True,
     ).stdout
-    run("docker", "login", "--username", "AWS", "--password-stdin", REGISTRY, input=password)
+    # Terraform starts the builds in parallel, and two logins that save to the
+    # macOS keychain at the same time fail with "already exists in the keychain".
+    with LOGIN_LOCK.open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        run("docker", "login", "--username", "AWS", "--password-stdin", REGISTRY, input=password)
 
 
 def build_substrate() -> None:
