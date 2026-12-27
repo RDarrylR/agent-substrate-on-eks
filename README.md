@@ -8,6 +8,9 @@ the same process, with its conversation still in RAM.
 It runs on [Agent Substrate](https://github.com/agent-substrate/substrate) on Amazon EKS.
 Terraform deploys all of it, and all the code is Python.
 
+Read the blog post:
+[Run Sleeping AI Agents on Amazon EKS with Agent Substrate](https://darryl-ruggles.cloud/agents-on-eks-with-agent-substrate/)
+
 ## What it shows
 
 - **Many agents, few pods.** Two workers serve as many cases as you open.
