@@ -68,7 +68,8 @@ dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
     <div><h1>Case desk</h1><p id="summary">Loading the cases</p></div>
     <div class="row">
       <button id="new">New case</button>
-      <button id="fleet" class="plain">Open 12 cases at once</button>
+      <button class="plain fleet" value="12">Open 12 cases at once</button>
+      <button class="plain fleet" value="100">Open 100</button>
     </div>
   </div>
 </header>
@@ -88,8 +89,8 @@ dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
   </section>
   <div class="columns">
     <div>
-      <section id="waiting-box" hidden><h2>Waiting for a free worker</h2><div id="waiting" class="cases"></div></section>
       <section id="awake-box" hidden><h2>Awake on a worker</h2><div id="awake" class="cases"></div></section>
+      <section id="waiting-box" hidden><h2 id="waiting-title"></h2><div id="waiting" class="cases"></div></section>
       <section><h2>Asleep in S3</h2><div id="asleep" class="cases"></div></section>
     </div>
     <aside>
@@ -208,6 +209,9 @@ function drawCases() {
   const groups = { waiting: [], awake: [], asleep: [] };
   for (const c of data.cases) groups[c.state === "waiting" ? "waiting" : isAwake(c) ? "awake" : "asleep"].push(c);
   groups.waiting.sort((a, b) => a.waiting_since - b.waiting_since);
+  const waiting = groups.waiting.length;
+  $("waiting-title").textContent = waiting > 15 ? `Waiting for a free worker, first 15 of ${waiting}` : "Waiting for a free worker";
+  groups.waiting = groups.waiting.slice(0, 15);
   groups.asleep.sort((a, b) => Boolean(b.refund) - Boolean(a.refund));
   for (const [group, cases] of Object.entries(groups)) {
     const makeTile = (c) => el("button", { onclick: () => choose(c.case) },
@@ -223,7 +227,7 @@ function drawCases() {
   $("awake-box").hidden = !groups.awake.length;
   $("summary").textContent = `${data.cases.length} agents share ${data.workers.length} workers`
     + (data.agents_per_worker > 1 ? ` with room for ${data.agents_per_worker} each. ` : ". ")
-    + `${groups.asleep.length} asleep, ${groups.awake.length} awake, ${groups.waiting.length} waiting.`;
+    + `${groups.asleep.length} asleep, ${groups.awake.length} awake, ${waiting} waiting.`;
 }
 
 function drawChosen() {
@@ -280,8 +284,15 @@ function choose(name) {
 }
 
 $("new").onclick = () => { choose(""); $("text").focus(); };
-$("fleet").onclick = () => act(() => Promise.all(
-  Array.from({ length: 12 }, (_, i) => call("POST", "/cases?wait=false", { text: FLEET[i % FLEET.length] }))));
+for (const button of document.querySelectorAll(".fleet")) button.onclick = () => act(async () => {
+  // Four at a time, because a browser opens only six connections and the page needs one
+  let next = 0;
+  const open = async () => {
+    while (next < button.value) await call("POST", "/cases?wait=false", { text: FLEET[next++ % FLEET.length] });
+  };
+  button.disabled = true;
+  await Promise.all([open(), open(), open(), open()]).finally(() => { button.disabled = false; });
+});
 $("approve").onclick = () => act(() => call("POST", `/cases/${chosen}/approval?wait=false`));
 $("read").onclick = () => act(() => call("GET", `/cases/${chosen}/state`));
 $("form").onsubmit = (event) => {

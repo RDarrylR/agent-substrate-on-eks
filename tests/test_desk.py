@@ -196,3 +196,25 @@ def test_agents_on_one_worker_get_their_own_rows(monkeypatch):
     desk.stays[1]["asleep_at"] = 1.0
     assert desk.free_slot("w") == 1
     assert desk.free_slot("other") == 0
+
+
+def test_a_long_queue_does_not_flood_substrate(monkeypatch):
+    class Busy(FakeSubstrate):
+        asking = most = 0
+
+        async def resume(self, name):
+            self.asking += 1
+            self.most = max(self.most, self.asking)
+            await asyncio.sleep(0)
+            self.asking -= 1
+
+    async def rush():
+        await asyncio.gather(*(desk.run_awake(f"case-{i}", "GET", "/state") for i in range(100)))
+
+    fake = Busy()
+    monkeypatch.setattr(desk, "substrate", fake)
+    monkeypatch.setattr(desk, "front_of_queue", asyncio.Semaphore(8))
+    desk.locks.clear()
+    asyncio.run(rush())
+    assert fake.most == 8
+    assert fake.calls.count("suspend") == 100

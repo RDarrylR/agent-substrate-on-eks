@@ -30,6 +30,9 @@ settings = Settings()
 substrate = Substrate(settings.atespace, resume_timeout=settings.startup_timeout_seconds + 60)
 # One turn at a time per case. These locks live in memory, so run one replica.
 locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+# First come, first served. Only the cases at the front ask Substrate for a worker,
+# so a hundred waiting cases do not flood its API.
+front_of_queue = asyncio.Semaphore(8)
 last_turn: dict[str, dict] = {}
 ready = False
 
@@ -121,7 +124,8 @@ async def run_awake(name: str, method: str, path: str, body: dict | None = None)
             await substrate.resume(name)
 
         try:
-            await wait_for_worker(resume, settings.worker_wait_seconds)
+            async with front_of_queue:
+                await wait_for_worker(resume, settings.worker_wait_seconds)
         except NoWorkerFree:
             raise HTTPException(503, "no worker became free in time") from None
         except grpc.aio.AioRpcError:

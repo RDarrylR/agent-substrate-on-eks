@@ -86,7 +86,8 @@ RAM. If it is the same after a sleep, you are talking to the same process.
 With `make forward` running, open http://localhost:8080. The page shows the workers and
 which agent each one hosts, the cases that wait and the cases that sleep. You can open
 cases, talk to an agent and approve its refund. **Open 12 cases at once** is the quickest
-way to see agents take turns on two workers.
+way to see agents take turns on two workers, and **Open 100** shows a long queue. Every
+case calls Bedrock.
 
 ### More than one agent per worker
 

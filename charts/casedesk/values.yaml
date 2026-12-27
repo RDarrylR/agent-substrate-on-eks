@@ -18,7 +18,7 @@ actor:
   memoryMiB: 512
   startupTimeoutSeconds: 120
 
-# How long a turn queues for a free worker before it fails.
+# How long a turn at the front of the queue waits for a free worker before it fails.
 workerWaitSeconds: 300
 
 keySecret: bedrock-api-key
