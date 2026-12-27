@@ -18,16 +18,7 @@ Terraform deploys all of it, and all the code is Python.
 
 ## How a turn works
 
-```
- you ── case-desk ──(1) wake──► Substrate API ──► worker pod ◄── snapshot from S3
-            │                                         │
-            ├──(2) message, through the router ─────► Strands agent
-            │                                         │ placeholder key
-            │                                   egress gateway ──real key──► Bedrock
-            │                                         ▲
-            │                    Secret ◄── key-minter (EKS Pod Identity)
-            └──(3) sleep ───► Substrate API ──► snapshot to S3, worker is free again
-```
+![How a turn works. case-desk asks the Substrate API to wake the agent on a free worker, sends the message through the router, and then puts the agent back to sleep in S3. The agent calls Amazon Bedrock through an egress gateway, which swaps the placeholder key for the real one.](images/how-a-turn-works.png)
 
 A worker has room for exactly one agent because its CPU limit is one and a half times the
 agent's. Without limits, Substrate packs agents into the same worker and nothing queues.
