@@ -209,8 +209,8 @@ resource "helm_release" "substrate" {
     kubernetes_secret_v1.postgres,
     aws_eks_pod_identity_association.pod,
     aws_iam_role_policy.pod,
-    aws_iam_role_policy_attachment.atelet_ecr,
     aws_s3_bucket_public_access_block.snapshots,
     aws_s3_bucket_server_side_encryption_configuration.snapshots,
+    aws_s3_bucket_policy.snapshots,
   ]
 }

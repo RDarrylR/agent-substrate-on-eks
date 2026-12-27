@@ -5,6 +5,7 @@
 # project_name       = "agent-substrate-demo"
 # environment        = "dev"
 # cluster_version    = "1.37"
+# cluster_endpoint_cidrs = ["0.0.0.0/0"] # better: ["YOUR_IP/32"]
 # vpc_cidr           = "10.0.0.0/16"
 # node_instance_type = "m7i.large"
 # node_count         = 2

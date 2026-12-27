@@ -28,6 +28,33 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "snapshots" {
   }
 }
 
+data "aws_iam_policy_document" "snapshots_tls_only" {
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.snapshots.arn, "${aws_s3_bucket.snapshots.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "snapshots" {
+  bucket = aws_s3_bucket.snapshots.id
+  policy = data.aws_iam_policy_document.snapshots_tls_only.json
+
+  depends_on = [aws_s3_bucket_public_access_block.snapshots]
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "snapshots" {
   bucket = aws_s3_bucket.snapshots.id
 
@@ -91,7 +118,9 @@ resource "aws_db_instance" "substrate" {
   db_subnet_group_name   = aws_db_subnet_group.substrate.name
   vpc_security_group_ids = [aws_security_group.postgres.id]
 
-  # Production: multi_az, backups, deletion protection and a final snapshot
+  backup_retention_period = 7
+
+  # Production: multi_az, deletion protection and a final snapshot
   multi_az            = false
   skip_final_snapshot = true
   apply_immediately   = true

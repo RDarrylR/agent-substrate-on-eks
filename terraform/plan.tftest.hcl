@@ -24,4 +24,21 @@ run "plan" {
     condition     = !contains([for r in local.pod_roles : r.service_account], "ateworker")
     error_message = "agents must not get an AWS role"
   }
+  assert {
+    condition = local.bedrock_resources == [
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-5-6",
+      "arn:aws:bedrock:us-east-1:111122223333:inference-profile/global.anthropic.claude-sonnet-5-6",
+    ]
+    error_message = "the key minter must only reach the configured model"
+  }
+}
+run "plain_model_id" {
+  command = plan
+  variables {
+    bedrock_model_id = "minimax.minimax-m2.1"
+  }
+  assert {
+    condition     = local.bedrock_resources == ["arn:aws:bedrock:*::foundation-model/minimax.minimax-m2.1"]
+    error_message = "a model without a profile must not get a profile permission"
+  }
 }

@@ -22,6 +22,12 @@ variable "cluster_version" {
   default     = "1.37"
 }
 
+variable "cluster_endpoint_cidrs" {
+  description = "IP ranges that can reach the public endpoint of the Kubernetes API"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
 variable "vpc_cidr" {
   description = "CIDR block for the VPC"
   type        = string
@@ -56,6 +62,11 @@ variable "bedrock_model_id" {
   description = "Bedrock model ID or inference profile that the agents use. It must support tool use."
   type        = string
   default     = "global.anthropic.claude-sonnet-5-6"
+
+  validation {
+    condition     = !startswith(var.bedrock_model_id, "arn:")
+    error_message = "Use the ID of the model or inference profile, not its ARN."
+  }
 }
 
 variable "agent_workers" {

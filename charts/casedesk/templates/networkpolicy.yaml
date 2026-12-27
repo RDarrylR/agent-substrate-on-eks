@@ -1,0 +1,14 @@
+# case-desk has no login, so no other pod may call it. `kubectl port-forward` and
+# the kubelet's health checks still work, because they come from the node.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-ingress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [case-desk, key-minter]
+  policyTypes: [Ingress]

@@ -68,8 +68,8 @@ bedrock_model_id = "global.anthropic.claude-sonnet-4-6"
 ```
 
 It can be any model ID or inference profile that you have access to in Bedrock, as long as
-it supports tool use. I have only tested the demo with Sonnet 5.6. New cases use the new
-model, and cases that already exist stay on the one they started with.
+it supports tool use. I have only tested the demo with Sonnet 5.6. The IAM role only allows
+the model you set here, so cases that you opened with the old model can't answer anymore.
 
 ## Try it
 
@@ -146,15 +146,54 @@ in the `Makefile`.
 
 ## Before you use this for real
 
-- `case-desk` has no login. It is only reachable through `kubectl port-forward`.
-- Snapshots hold the agent's whole memory. Protect the bucket like a database.
+This is a demo and not a production setup. I checked it against the AWS Well-Architected
+pillars, but it hasn't had a formal review. AWS access follows least privilege where I could:
+
+- The agents have no AWS role and never see the Bedrock key.
+- Three service accounts have a role through EKS Pod Identity. Each role only works for its
+  own service account in this cluster.
+- `key-minter` can call one model, the one in `bedrock_model_id`.
+- `atelet` can read and write snapshots and pull the agent image. It can't delete snapshots.
+- `ate-api-server` can read, write and delete snapshots, and nothing else.
+- Nodes and the database are in private subnets. Disks, the database, the bucket and
+  Kubernetes secrets are encrypted, and the bucket only accepts HTTPS.
+
+These are the main concerns to fix or accept first.
+
+### Security
+
+- `case-desk` has no login. A network policy keeps other pods out, but anyone who can use
+  `kubectl port-forward` can approve a refund.
+- `case-desk` owns the whole Substrate API here, because it creates its own atespace.
+  Create atespaces separately and give it the editor role on its own. Also remove
+  `ate-client` from `bootstrapOwners`.
+- Snapshots hold the agent's whole memory. Protect the bucket like a database, and use your
+  own KMS key. The role of `atelet` can read every snapshot, from any node.
+- The worker pods run with `SYS_ADMIN`, `NET_ADMIN` and no seccomp profile, because Substrate
+  needs that to start sandboxes. gVisor is what separates agents on the same worker. Put
+  workers on their own nodes, and don't mix customers that you have to keep apart.
+- Substrate's credential provider can read every Secret in the cluster. Its own settings
+  limit agents to the `casedesk` namespace, but its Kubernetes permissions don't.
+- The Kubernetes API endpoint is open to the internet by default. You still need AWS
+  credentials to use it. Set `cluster_endpoint_cidrs` to your own IP range.
+- The database passwords are in the Terraform state. Use an encrypted remote backend.
+- The connection to RDS is encrypted, but the server certificate isn't verified.
+- The images aren't rebuilt when their base image gets a security fix. Check the ECR scan
+  results and rebuild them regularly.
+
+### Reliability
+
+- There's one NAT gateway, and the database is in a single availability zone without deletion
+  protection.
+- `case-desk` keeps its locks in memory, so it runs as one replica.
 - Memory can be lost when the CPU or sandbox version changes. If no worker matches the one
   that took the snapshot, Substrate restores the files only and starts the program again.
-  Keep one instance type, and write anything you cannot lose to disk or a database.
+  Keep one instance type, and write anything you can't lose to disk or a database.
 - Substrate's chart is marked as a preview, for new installs only.
-- `case-desk` owns the whole Substrate API here, because it creates its own atespace.
-  Create atespaces separately and give it the editor role on its own.
-- The connection to RDS is encrypted, but the server certificate is not verified.
-- The database passwords are in the Terraform state. Use an encrypted remote backend.
-- `case-desk` keeps its locks in memory, so it runs as one replica.
-- The database is single-AZ, without backups or deletion protection.
+
+### Operations and cost
+
+- EKS control plane logs go to CloudWatch, but there are no alarms, dashboards or VPC flow
+  logs.
+- Nothing limits how much Bedrock an agent can use. Set an AWS budget.
+- The nodes run all the time, even when every agent is asleep.

@@ -35,6 +35,10 @@ resource "aws_ecr_repository" "substrate" {
 
   name         = "${var.project_name}/substrate/${each.key}"
   force_delete = true
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
 }
 
 resource "aws_ecr_repository" "demo" {
