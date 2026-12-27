@@ -13,6 +13,15 @@ locals {
   }
 
   postgres_setup_sql = file("${path.module}/${var.substrate_source_dir}/pkg/postgressetup/setup.sql")
+
+  # The RDS admin user is not a superuser, and setup.sql needs to act as the
+  # owner role (CREATE SCHEMA ... AUTHORIZATION). So create that role first and
+  # grant it to the admin. createrole_self_grant had no effect on RDS (PostgreSQL 17.9).
+  postgres_owner_sql = <<-EOT
+    SELECT 'CREATE ROLE substrate_owner NOLOGIN'
+     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'substrate_owner') \gexec
+    GRANT substrate_owner TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+  EOT
 }
 
 resource "kubernetes_namespace_v1" "ate_system" {
@@ -57,6 +66,7 @@ resource "kubernetes_config_map_v1" "postgres_setup" {
   }
 
   data = {
+    "owner.sql" = local.postgres_owner_sql
     "setup.sql" = local.postgres_setup_sql
   }
 }
@@ -64,7 +74,7 @@ resource "kubernetes_config_map_v1" "postgres_setup" {
 resource "kubernetes_job_v1" "postgres_setup" {
   metadata {
     # Jobs are immutable, so a new script or database gets a new Job
-    name      = "substrate-postgres-setup-${substr(sha256("${local.postgres_setup_sql}${aws_db_instance.substrate.resource_id}"), 0, 8)}"
+    name      = "substrate-postgres-setup-${substr(sha256("${local.postgres_owner_sql}${local.postgres_setup_sql}${aws_db_instance.substrate.resource_id}"), 0, 8)}"
     namespace = kubernetes_namespace_v1.ate_system.metadata[0].name
   }
 
@@ -89,7 +99,7 @@ resource "kubernetes_job_v1" "postgres_setup" {
               -v substrate_readwrite_role=substrate_readwrite \
               -v substrate_readwrite_user=substrate_readwrite_user \
               -v substrate_readwrite_password="$READWRITE_PASSWORD" \
-              -f /setup/setup.sql
+              -f /setup/owner.sql -f /setup/setup.sql
           EOT
           ]
 
@@ -97,13 +107,6 @@ resource "kubernetes_job_v1" "postgres_setup" {
             secret_ref {
               name = kubernetes_secret_v1.postgres["substrate-postgres-setup"].metadata[0].name
             }
-          }
-
-          # The RDS admin user is not a superuser. This lets it act as the roles
-          # it creates, which CREATE SCHEMA ... AUTHORIZATION needs.
-          env {
-            name  = "PGOPTIONS"
-            value = "-c createrole_self_grant=set,inherit"
           }
 
           volume_mount {
