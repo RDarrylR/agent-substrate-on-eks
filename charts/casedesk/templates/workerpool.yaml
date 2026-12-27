@@ -1,0 +1,23 @@
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: case-agents
+  namespace: {{ .Release.Namespace }}
+  labels:
+    workload: case-agent
+spec:
+  replicas: {{ .Values.workers }}
+  workerImage: {{ required "images.worker is required" .Values.images.worker }}
+  sandboxClasses:
+    - name: gvisor
+  template:
+    # Substrate packs actors into a worker until its limits are used up, and a
+    # worker without limits never fills up. One and a half times the size of an
+    # agent leaves room for exactly one, plus the work of waking it.
+    resources:
+      requests:
+        cpu: 250m
+        memory: {{ .Values.actor.memoryMiB }}Mi
+      limits:
+        cpu: {{ div (mul (int .Values.actor.cpuMillicores) 3) 2 }}m
+        memory: {{ mul (int .Values.actor.memoryMiB) 2 }}Mi

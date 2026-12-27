@@ -1,0 +1,28 @@
+# Set by Terraform. See terraform/platform/demo.tf.
+region: us-east-1
+modelId: global.anthropic.claude-sonnet-5-6
+
+images:
+  # Substrate only accepts an actor image that is pinned by digest.
+  agent: ""
+  desk: ""
+  # Must be the same Substrate build as the control plane.
+  worker: ""
+
+# Warm sandbox slots. Each runs one agent at a time, however many cases exist.
+workers: 2
+
+actor:
+  cpuMillicores: 1000
+  memoryMiB: 512
+  startupTimeoutSeconds: 120
+
+# How long a turn queues for a free worker before it fails.
+workerWaitSeconds: 300
+
+keySecret: bedrock-api-key
+
+# Local test only: an in-cluster stand-in for Bedrock, and a fixed key.
+stub:
+  enabled: false
+  apiKey: ""

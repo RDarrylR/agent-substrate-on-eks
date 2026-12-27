@@ -1,0 +1,4 @@
+strands-agents==1.71.0
+boto3==1.45.8
+fastapi==0.168.5
+uvicorn==0.58.0

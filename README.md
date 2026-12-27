@@ -1,0 +1,113 @@
+# Sleeping agents on EKS: Agent Substrate and Strands Agents
+
+A support desk where every case has its own [Strands](https://strandsagents.com) agent.
+An agent that waits for a customer or a supervisor is asleep: it holds no pod, CPU or
+memory, only a snapshot in S3. When something happens, it wakes up on any free worker as
+the same process, with its conversation still in RAM.
+
+It runs on [Agent Substrate](https://github.com/agent-substrate/substrate) on Amazon EKS.
+Terraform deploys all of it, and all the code is Python.
+
+## What it shows
+
+- **Many agents, few pods.** Two workers serve as many cases as you open.
+- **No session store.** The Strands conversation is a Python list in memory. Substrate
+  snapshots the process, so nothing has to be saved or loaded.
+- **No key in the agent.** The agent sends a placeholder to Bedrock. Substrate's egress
+  gateway swaps in the real key, and blocks every other destination.
+
+## How a turn works
+
+```
+ you ── case-desk ──(1) wake──► Substrate API ──► worker pod ◄── snapshot from S3
+            │                                         │
+            ├──(2) message, through the router ─────► Strands agent
+            │                                         │ placeholder key
+            │                                   egress gateway ──real key──► Bedrock
+            │                                         ▲
+            │                    Secret ◄── key-minter (EKS Pod Identity)
+            └──(3) sleep ───► Substrate API ──► snapshot to S3, worker is free again
+```
+
+A worker has room for exactly one agent because its CPU limit is one and a half times the
+agent's. Without limits, Substrate packs agents into the same worker and nothing queues.
+
+Substrate does not decide when an agent sleeps. That is the job of `case-desk`, which
+suspends the agent as soon as it has answered. If every worker is busy, the turn waits
+in a queue.
+
+| Path | What it is |
+| --- | --- |
+| `agent/` | The Strands agent and its HTTP server. This is what sleeps. |
+| `desk/` | `case-desk`, which wakes agents and puts them to sleep, and `key-minter`, which keeps a short-lived Bedrock API key in a Secret |
+| `charts/casedesk/` | Helm chart for the demo: worker pool, desk, key minter |
+| `terraform/` | VPC, EKS, S3, RDS, ECR, IAM, image builds, Substrate and the demo |
+| `scripts/` | Command line client, the scripted demo and the image builds |
+| `tests/` | Unit tests |
+
+## Deploy
+
+You need Terraform 1.10+, the AWS CLI, Docker with buildx, Go, git, kubectl and
+Python 3.10+, plus access to the Bedrock model in `bedrock_model_id`.
+
+```sh
+make init     # also checks out Agent Substrate at a fixed commit
+make apply    # VPC, EKS, RDS, S3, images, Substrate, demo
+make configure-kubectl
+make forward  # leave this running
+```
+
+`apply` compiles Substrate and pushes its images to your ECR. Substrate's Helm chart is
+new and not in a release yet, so chart and images come from one pinned commit of its main
+branch. When version 1.2 is out, you can remove `terraform_data.substrate_images` and use
+the published chart and images.
+
+**It costs money while it runs.** The main items are the EKS control plane, two
+`m7i.large` nodes, a NAT gateway and a `db.t4g.micro` database, plus Bedrock tokens.
+Run `make destroy` when you are done.
+
+## Try it
+
+```sh
+make demo-sleep    # one refund case, asleep between every step
+make demo-fleet    # 12 cases at once on 2 workers
+
+python3 scripts/desk.py open "My tent from order NW-1042 has a broken pole."
+python3 scripts/desk.py list
+python3 scripts/desk.py say case-1a2b3c "Any news?"
+python3 scripts/desk.py approve case-1a2b3c
+```
+
+`memory_token` in the agent's state is a random value that exists only in the agent's
+RAM. If it is the same after a sleep, you are talking to the same process.
+
+## Tests
+
+```sh
+pip install -r tests/requirements.txt
+make test
+make init && make test-terraform    # plans the stack with mocked providers
+```
+
+To run the whole demo on a local cluster without AWS, install Substrate's
+`examples/substrate-dev` chart and then `charts/casedesk` with `stub.enabled=true`. A stub
+then stands in for Bedrock. It is not a model: it follows a script, and rejects any
+request that does not carry the real key.
+
+`desk/proto/ateapi.proto` is copied from Agent Substrate (Apache License 2.0), at the commit
+in the `Makefile`.
+
+## Before you use this for real
+
+- `case-desk` has no login. It is only reachable through `kubectl port-forward`.
+- Snapshots hold the agent's whole memory. Protect the bucket like a database.
+- Memory can be lost when the CPU or sandbox version changes. If no worker matches the one
+  that took the snapshot, Substrate restores the files only and starts the program again.
+  Keep one instance type, and write anything you cannot lose to disk or a database.
+- Substrate's chart is marked as a preview, for new installs only.
+- `case-desk` owns the whole Substrate API here, because it creates its own atespace.
+  Create atespaces separately and give it the editor role on its own.
+- The connection to RDS is encrypted, but the server certificate is not verified.
+- The database passwords are in the Terraform state. Use an encrypted remote backend.
+- `case-desk` keeps its locks in memory, so it runs as one replica.
+- The database is single-AZ, without backups or deletion protection.

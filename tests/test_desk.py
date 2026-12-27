@@ -1,0 +1,131 @@
+import asyncio
+
+import ateapi_pb2 as pb
+import grpc
+import pytest
+from casedesk import app as desk
+from casedesk.config import Settings
+from casedesk.substrate import NoWorkerFree, split_bundle, wait_for_worker
+from google.protobuf.json_format import ParseDict
+
+IMAGE = "example.com/agent@sha256:" + "0" * 64
+
+
+def test_template_matches_the_api():
+    settings = Settings(agent_image=IMAGE, model_id="m")
+    template = ParseDict(settings.template_spec(), pb.ActorTemplate())
+    assert template.snapshot_config.preferred_fidelity == pb.SNAPSHOT_FIDELITY_MEMORY
+    assert template.resources.limits.memory_bytes == 512 * 1024 * 1024
+
+
+def test_template_name_follows_the_spec():
+    a = Settings(agent_image=IMAGE, model_id="m")
+    assert a.template_name == Settings(agent_image=IMAGE, model_id="m").template_name
+    assert a.template_name != Settings(agent_image=IMAGE, model_id="n").template_name
+
+
+def test_egress_policy_allows_only_bedrock_with_an_injected_key():
+    policy = ParseDict(Settings(region="us-west-2").egress_policy(), pb.EgressPolicy())
+    assert len(policy.rules) == 1
+    rule = policy.rules[0].https
+    assert list(rule.hostnames) == ["bedrock-runtime.us-west-2.amazonaws.com"]
+    header = rule.effects.replace_headers[0]
+    assert header.header == "Authorization"
+    assert header.credential_uri == "ate-secret://k8s.io/default/casedesk/bedrock-api-key/api-key"
+
+
+def test_split_bundle():
+    pem = "-----BEGIN {0}-----\n{1}\n-----END {0}-----\n"
+    bundle = pem.format("PRIVATE KEY", "k") + pem.format("CERTIFICATE", "c") * 2
+    key, chain = split_bundle(bundle.encode())
+    assert b"PRIVATE KEY" in key
+    assert chain.count(b"BEGIN CERTIFICATE") == 2
+    with pytest.raises(ValueError):
+        split_bundle(chain)
+
+
+def test_wait_for_worker_queues():
+    attempts = 0
+
+    async def resume():
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise NoWorkerFree
+
+    asyncio.run(wait_for_worker(resume, timeout=5))
+    assert attempts == 3
+
+
+class FakeSubstrate:
+    """Records the calls that the desk makes for one turn."""
+
+    def __init__(
+        self, state=pb.ACTOR_STATE_SUSPENDED, fail_request=False, fail_suspends=0, fail_resume=False
+    ):
+        self.state = state
+        self.fail_request = fail_request
+        self.fail_suspends = fail_suspends
+        self.fail_resume = fail_resume
+        self.calls = []
+
+    async def get_actor(self, name):
+        return pb.Actor(status=pb.ActorStatus(state=self.state))
+
+    async def resume(self, name):
+        self.calls.append("resume")
+        if self.fail_resume:
+            raise grpc.aio.AioRpcError(grpc.StatusCode.DEADLINE_EXCEEDED, None, None, "slow")
+
+    async def revert(self, name):
+        self.calls.append("revert")
+
+    async def request(self, name, method, path, body):
+        self.calls.append("request")
+        if self.fail_request:
+            raise desk.httpx.ReadTimeout("slow")
+        return {"reply": "hi"}
+
+    async def suspend(self, name):
+        self.calls.append("suspend")
+        if self.fail_suspends:
+            self.fail_suspends -= 1
+            raise grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, None, None, "busy")
+
+
+def turn(monkeypatch, fake):
+    monkeypatch.setattr(desk, "substrate", fake)
+    desk.locks.clear()
+    return asyncio.run(desk.run_awake("case-1", "POST", "/messages", {"text": "x"}))
+
+
+def test_a_turn_ends_asleep(monkeypatch):
+    fake = FakeSubstrate()
+    assert turn(monkeypatch, fake)["reply"] == "hi"
+    assert fake.calls == ["resume", "request", "suspend"]
+
+
+def test_a_failed_turn_still_ends_asleep(monkeypatch):
+    fake = FakeSubstrate(fail_request=True)
+    with pytest.raises(desk.HTTPException):
+        turn(monkeypatch, fake)
+    assert fake.calls[-1] == "suspend"
+
+
+def test_a_failed_wake_does_not_stay_awake(monkeypatch):
+    fake = FakeSubstrate(fail_resume=True)
+    with pytest.raises(grpc.aio.AioRpcError):
+        turn(monkeypatch, fake)
+    assert fake.calls == ["resume", "suspend"]
+
+
+def test_suspend_is_retried(monkeypatch):
+    fake = FakeSubstrate(fail_suspends=1)
+    assert turn(monkeypatch, fake)["reply"] == "hi"
+    assert fake.calls.count("suspend") == 2
+
+
+def test_a_crashed_actor_is_reverted_first(monkeypatch):
+    fake = FakeSubstrate(state=pb.ACTOR_STATE_CRASHED)
+    turn(monkeypatch, fake)
+    assert fake.calls[0] == "revert"

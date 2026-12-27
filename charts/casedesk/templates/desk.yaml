@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: case-desk
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: case-desk
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: case-desk
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: case-desk
+  namespace: {{ .Release.Namespace }}
+spec:
+  # The per-case locks are in memory, so never run two at once.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: case-desk
+  template:
+    metadata:
+      labels:
+        app: case-desk
+    spec:
+      serviceAccountName: case-desk
+      automountServiceAccountToken: false
+      # Long enough to finish a turn and put the agent back to sleep.
+      terminationGracePeriodSeconds: 180
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+      containers:
+        - name: desk
+          image: {{ required "images.desk is required" .Values.images.desk }}
+          env:
+            - name: ATESPACE
+              value: casedesk
+            - name: AWS_REGION
+              value: {{ .Values.region }}
+            - name: BEDROCK_MODEL_ID
+              value: {{ .Values.modelId }}
+            - name: AGENT_IMAGE
+              value: {{ required "images.agent is required" .Values.images.agent }}
+            - name: KEY_NAMESPACE
+              value: {{ .Release.Namespace }}
+            - name: KEY_SECRET
+              value: {{ .Values.keySecret }}
+            - name: ACTOR_CPU_MILLICORES
+              value: {{ .Values.actor.cpuMillicores | quote }}
+            - name: ACTOR_MEMORY_MIB
+              value: {{ .Values.actor.memoryMiB | quote }}
+            - name: STARTUP_TIMEOUT_SECONDS
+              value: {{ .Values.actor.startupTimeoutSeconds | quote }}
+            - name: WORKER_WAIT_SECONDS
+              value: {{ .Values.workerWaitSeconds | quote }}
+            {{- if .Values.stub.enabled }}
+            - name: BEDROCK_ENDPOINT_URL
+              value: http://bedrock-stub.{{ .Release.Namespace }}.svc.cluster.local
+            {{- end }}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            timeoutSeconds: 5
+            initialDelaySeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: substrate
+              mountPath: /run/substrate
+              readOnly: true
+      volumes:
+        # The desk's identity: a short-lived certificate for this pod, issued by
+        # Substrate's signer, and the CA that signs the API and the router.
+        - name: substrate
+          projected:
+            sources:
+              - podCertificate:
+                  signerName: podidentity.podcert.ate.dev/identity
+                  keyType: ECDSAP256
+                  credentialBundlePath: credential-bundle.pem
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector:
+                    matchLabels:
+                      podcert.ate.dev/canarying: live
+                  path: ca.pem

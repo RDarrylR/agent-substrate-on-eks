@@ -1,0 +1,12 @@
+# Copy this file to terraform.tfvars and customize as needed.
+# All values below are the defaults - only override what you want to change.
+
+# aws_region         = "us-east-1"
+# project_name       = "agent-substrate-demo"
+# environment        = "dev"
+# cluster_version    = "1.37"
+# vpc_cidr           = "10.0.0.0/16"
+# node_instance_type = "m7i.large"
+# node_count         = 2
+# bedrock_model_id   = "global.anthropic.claude-sonnet-5-6"
+# agent_workers      = 2
