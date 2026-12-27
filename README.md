@@ -39,7 +39,8 @@ in a queue.
 ## Deploy
 
 You need Terraform 1.10+, the AWS CLI, Docker with buildx, Go, git, kubectl and
-Python 3.10+, plus access to the Bedrock model in `bedrock_model_id`.
+Python 3.10+. You also need access to a Bedrock model that supports tool use. The default
+is Claude Sonnet 5.6, and you can [use a different model](#use-a-different-model).
 
 ```sh
 make init     # also checks out Agent Substrate at a fixed commit
@@ -56,6 +57,19 @@ the published chart and images.
 **It costs money while it runs.** The main items are the EKS control plane, two
 `m7i.large` nodes, a NAT gateway and a `db.t4g.micro` database, plus Bedrock tokens.
 Run `make destroy` when you are done.
+
+### Use a different model
+
+The agents use Claude Sonnet 5.6. To use another model, set it in
+`terraform/terraform.tfvars` and run `make apply`:
+
+```hcl
+bedrock_model_id = "global.anthropic.claude-sonnet-4-6"
+```
+
+It can be any model ID or inference profile that you have access to in Bedrock, as long as
+it supports tool use. I have only tested the demo with Sonnet 5.6. New cases use the new
+model, and cases that already exist stay on the one they started with.
 
 ## Try it
 

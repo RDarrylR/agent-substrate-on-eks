@@ -53,7 +53,7 @@ variable "substrate_source_dir" {
 }
 
 variable "bedrock_model_id" {
-  description = "Bedrock model or inference profile that the agents use"
+  description = "Bedrock model ID or inference profile that the agents use. It must support tool use."
   type        = string
   default     = "global.anthropic.claude-sonnet-5-6"
 }
