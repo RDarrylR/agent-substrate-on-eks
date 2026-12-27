@@ -81,6 +81,16 @@ python3 scripts/desk.py approve case-1a2b3c
 `memory_token` in the agent's state is a random value that exists only in the agent's
 RAM. If it is the same after a sleep, you are talking to the same process.
 
+## Watch it in a browser
+
+With `make forward` running, open http://localhost:8080. The page shows the workers and
+which agent each one hosts, the cases that wait and the cases that sleep. You can open
+cases, talk to an agent and approve its refund. **Open 12 cases at once** is the quickest
+way to see agents take turns on two workers.
+
+The page has no login, so keep it behind the port-forward. Its chat history is a copy in
+the desk's memory and is gone when the desk restarts. The agents remember on their own.
+
 ## Look inside the cluster
 
 `kubectl ate` is Substrate's own CLI. Build it from the commit that is deployed:

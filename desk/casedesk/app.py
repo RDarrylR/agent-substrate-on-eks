@@ -8,14 +8,15 @@ import asyncio
 import logging
 import secrets
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import ateapi_pb2 as pb
 import grpc
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from .config import Settings
@@ -31,6 +32,16 @@ substrate = Substrate(settings.atespace, resume_timeout=settings.startup_timeout
 locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 last_turn: dict[str, dict] = {}
 ready = False
+
+# Only for the web page, and gone when the desk restarts. The agents never read
+# any of this: what an agent knows is in its own memory.
+PAGE = Path(__file__).with_name("page.html")
+WORKER_POOL = "case-agents"
+chats: dict[str, list[dict]] = defaultdict(list)
+memories: dict[str, dict] = {}
+waiting: dict[str, float] = {}
+stays: deque[dict] = deque(maxlen=200)
+background: set[asyncio.Task] = set()
 
 
 class NewCase(BaseModel):
@@ -73,6 +84,8 @@ async def lifespan(_: FastAPI):
     task = asyncio.create_task(setup())
     yield
     task.cancel()
+    # Turns that the page started have no open request that holds up a shutdown
+    await asyncio.gather(*background)
 
 
 app = FastAPI(title="case-desk", lifespan=lifespan)
@@ -98,6 +111,7 @@ async def run_awake(name: str, method: str, path: str, body: dict | None = None)
             log.warning("%s crashed, reverting it to its last snapshot", name)
             await substrate.revert(name)
 
+        waiting[name] = time.time()
         started = time.perf_counter()
         attempt_started = started
 
@@ -114,8 +128,19 @@ async def run_awake(name: str, method: str, path: str, body: dict | None = None)
             # A wake that failed here can still finish later. Do not leave it awake.
             await suspend_with_retry(name)
             raise
+        finally:
+            waiting.pop(name, None)
         awake = time.perf_counter()
         assignment = (await substrate.get_actor(name)).status.worker_assignment
+        stay = {
+            "case": name,
+            "worker": assignment.worker_pod,
+            "woken_at": time.time() - (time.perf_counter() - attempt_started),
+            "awake_at": time.time() - (time.perf_counter() - awake),
+            "answered_at": None,
+            "asleep_at": None,
+        }
+        stays.append(stay)
         turn_started = time.perf_counter()
         try:
             result = await substrate.request(name, method, path, body)
@@ -126,7 +151,9 @@ async def run_awake(name: str, method: str, path: str, body: dict | None = None)
             raise HTTPException(502, f"agent: {describe(e)}") from e
         finally:
             answered = time.perf_counter()
+            stay["answered_at"] = time.time()
             await suspend_with_retry(name)
+            stay["asleep_at"] = time.time()
         asleep = time.perf_counter()
 
         timings = {
@@ -135,9 +162,42 @@ async def run_awake(name: str, method: str, path: str, body: dict | None = None)
             "turn_ms": round((answered - turn_started) * 1000),
             "sleep_ms": round((asleep - answered) * 1000),
         }
+        memories[name] = result.get("state", result)
         last_turn[name] = {"worker": assignment.worker_pod, **timings}
         log.info("%s %s %s %s", name, path, assignment.worker_pod, timings)
         return {"case": name, **result, "worker": assignment.worker_pod, "timings": timings}
+
+
+async def take_turn(
+    name: str, path: str, body: dict | None, who: str, text: str, wait: bool
+) -> dict:
+    """One turn of the conversation. The page does not wait for the answer: a
+    browser opens only six connections at a time, and twelve cases need more."""
+
+    async def turn() -> dict:
+        chats[name].append({"who": who, "text": text})
+        try:
+            result = await run_awake(name, "POST", path, body)
+        except Exception as e:
+            detail = e.detail if isinstance(e, HTTPException) else describe(e)
+            chats[name].append({"who": "error", "text": detail})
+            raise
+        chats[name].append({"who": "agent", "text": result["reply"], "timings": result["timings"]})
+        return result
+
+    async def turn_in_background() -> None:
+        try:
+            await turn()
+        except Exception as e:
+            log.warning("%s %s failed: %s", name, path, describe(e))
+
+    if wait:
+        return await turn()
+    await substrate.get_actor(name)  # a 404 now, not later in the background
+    task = asyncio.create_task(turn_in_background())
+    background.add(task)
+    task.add_done_callback(background.discard)
+    return {"case": name, "started": True}
 
 
 async def suspend_with_retry(name: str) -> None:
@@ -167,23 +227,24 @@ async def readyz() -> dict:
 
 
 @app.post("/cases")
-async def open_case(new: NewCase) -> dict:
+async def open_case(new: NewCase, wait: bool = True) -> dict:
     golden, error = await substrate.golden_status(settings.template_name)
     if not golden:
         raise HTTPException(503, f"the agent's golden snapshot is not ready yet. {error}".strip())
     name = f"case-{secrets.token_hex(3)}"
     await substrate.create_actor(name, settings.template_name, settings.egress_policy())
-    return await run_awake(name, "POST", "/messages", {"text": new.text})
+    return await take_turn(name, "/messages", {"text": new.text}, "customer", new.text, wait)
 
 
 @app.post("/cases/{name}/messages")
-async def send_message(name: str, message: Message) -> dict:
-    return await run_awake(name, "POST", "/messages", {"text": message.text})
+async def send_message(name: str, message: Message, wait: bool = True) -> dict:
+    body = {"text": message.text}
+    return await take_turn(name, "/messages", body, "customer", message.text, wait)
 
 
 @app.post("/cases/{name}/approval")
-async def approve(name: str) -> dict:
-    return await run_awake(name, "POST", "/approval")
+async def approve(name: str, wait: bool = True) -> dict:
+    return await take_turn(name, "/approval", None, "supervisor", "Refund approved.", wait)
 
 
 @app.get("/cases/{name}/state")
@@ -218,5 +279,48 @@ async def list_cases() -> dict:
 async def close_case(name: str) -> dict:
     async with locks[name]:
         await substrate.delete(name)
-    last_turn.pop(name, None)
+    for store in (last_turn, chats, memories):
+        store.pop(name, None)
     return {"case": name, "deleted": True}
+
+
+# ---- The web page ----
+
+
+@app.get("/", include_in_schema=False)
+async def page() -> FileResponse:
+    return FileResponse(PAGE, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/overview")
+async def overview(case: str = "") -> dict:
+    """Everything the page draws, and the chat of one case. Does not wake anyone."""
+    actors, workers = await asyncio.gather(substrate.list_actors(), substrate.list_workers())
+
+    def describe_case(actor: pb.Actor) -> dict:
+        name, state = actor.metadata.name, state_name(actor)
+        memory = memories.get(name, {})
+        return {
+            "case": name,
+            # Substrate knows no queue. A case that waits is simply still asleep.
+            "state": "waiting" if name in waiting and state == "suspended" else state,
+            "waiting_since": waiting.get(name),
+            "worker": actor.status.worker_assignment.worker_pod or None,
+            "refund": (memory.get("refund") or {}).get("status"),
+        }
+
+    return {
+        "now": time.time(),
+        "workers": sorted(
+            (
+                {"pod": worker.worker_pod, "node": worker.node_name}
+                for worker in workers
+                if worker.worker_pool == WORKER_POOL
+            ),
+            key=lambda worker: worker["pod"],
+        ),
+        "cases": [describe_case(actor) for actor in actors if is_case(actor)],
+        "stays": list(stays),
+        "chat": chats.get(case, []),
+        "memory": memories.get(case),
+    }

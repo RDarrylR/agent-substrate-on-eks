@@ -6,6 +6,7 @@ import pytest
 from casedesk import app as desk
 from casedesk.config import Settings
 from casedesk.substrate import NoWorkerFree, split_bundle, wait_for_worker
+from fastapi.testclient import TestClient
 from google.protobuf.json_format import ParseDict
 
 IMAGE = "example.com/agent@sha256:" + "0" * 64
@@ -70,7 +71,18 @@ class FakeSubstrate:
         self.calls = []
 
     async def get_actor(self, name):
-        return pb.Actor(status=pb.ActorStatus(state=self.state))
+        return pb.Actor(
+            metadata=pb.ResourceMetadata(name=name), status=pb.ActorStatus(state=self.state)
+        )
+
+    async def list_actors(self):
+        return [await self.get_actor("case-1"), await self.get_actor("golden")]
+
+    async def list_workers(self):
+        return [
+            pb.Worker(worker_pool=pool, worker_pod=f"{pool}-1", node_name="n")
+            for pool in ("case-agents", "other")
+        ]
 
     async def resume(self, name):
         self.calls.append("resume")
@@ -129,3 +141,45 @@ def test_a_crashed_actor_is_reverted_first(monkeypatch):
     fake = FakeSubstrate(state=pb.ACTOR_STATE_CRASHED)
     turn(monkeypatch, fake)
     assert fake.calls[0] == "revert"
+
+
+def test_the_page_starts_turns_in_the_background(monkeypatch):
+    async def page_turn():
+        started = await desk.send_message("case-1", desk.Message(text="x"), wait=False)
+        assert started == {"case": "case-1", "started": True}
+        await asyncio.gather(*desk.background)
+        return await desk.overview("case-1")
+
+    monkeypatch.setattr(desk, "substrate", FakeSubstrate())
+    desk.locks.clear()
+    desk.chats.clear()
+    seen = asyncio.run(page_turn())
+    assert [line["who"] for line in seen["chat"]] == ["customer", "agent"]
+    assert [worker["pod"] for worker in seen["workers"]] == ["case-agents-1"]
+    assert [case["case"] for case in seen["cases"]] == ["case-1"]
+    assert seen["stays"][-1]["asleep_at"] is not None
+    assert not desk.waiting
+
+
+def test_a_failed_background_turn_shows_up_in_the_chat(monkeypatch):
+    async def page_turn():
+        await desk.approve("case-1", wait=False)
+        await asyncio.gather(*desk.background)
+
+    monkeypatch.setattr(desk, "substrate", FakeSubstrate(fail_request=True))
+    desk.locks.clear()
+    desk.chats.clear()
+    asyncio.run(page_turn())
+    assert [line["who"] for line in desk.chats["case-1"]] == ["supervisor", "error"]
+
+
+def test_a_case_that_waits_is_shown_as_waiting(monkeypatch):
+    monkeypatch.setattr(desk, "substrate", FakeSubstrate())
+    monkeypatch.setitem(desk.waiting, "case-1", 1.0)
+    assert asyncio.run(desk.overview())["cases"][0]["state"] == "waiting"
+
+
+def test_the_page_is_served():
+    response = TestClient(desk.app).get("/")
+    assert response.status_code == 200
+    assert "<title>Case desk</title>" in response.text

@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Case desk</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #0b1726); --ink: light-dark(#10223a, #e8eef5); --soft: light-dark(#51637a, #9fb0c3);
+  --line: light-dark(#d5dde6, #26384f); --panel: light-dark(#f1f5f9, #13233a);
+  --sky: light-dark(#4fb3e8, #14567c); --on-sky: light-dark(#10223a, #fff);
+  --wake: light-dark(#ffc02e, #e0a010); --work: #ff7a1a; --save: light-dark(#2f7fb5, #58b2e6);
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; }
+header, main { padding: 24px max(4vw, 16px); }
+header { background: var(--sky); color: var(--on-sky); }
+h1 { margin: 0; font-size: 36px; line-height: 1.1; }
+h2 { margin: 0 0 8px; font-size: 18px; }
+p { margin: 0; }
+small, .soft { color: var(--soft); font-size: 14px; }
+button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 6px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
+button.plain { background: none; color: inherit; border: 1px solid currentColor; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 3px solid var(--work); outline-offset: 2px; }
+.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; justify-content: space-between; }
+.top p { font-size: 18px; margin-top: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#problem { padding: 8px max(4vw, 16px); background: var(--work); color: #10223a; }
+
+.worker { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 16px; align-items: center; margin-top: 10px; }
+.worker b { display: block; }
+.track { position: relative; height: 58px; background: var(--panel); border-radius: 6px; overflow: hidden; }
+.stay { position: absolute; inset-block: 0; display: flex; padding: 0; min-height: 0; border-radius: 4px; overflow: hidden; background: none; color: #10223a; container-type: inline-size; }
+.stay i { flex: none; height: 100%; }
+.stay span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; white-space: nowrap; overflow: hidden; }
+@container (max-width: 52px) { .stay span { display: none; } }
+.wake { background: var(--wake); } .work { background: var(--work); } .save { background: var(--save); }
+.key { margin-top: 10px; justify-content: space-between; }
+.key span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; background: var(--c); }
+
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 32px; margin-top: 28px; align-items: start; }
+.cases { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; margin-bottom: 20px; }
+.case { min-height: 58px; padding: 6px 12px; text-align: left; background: var(--panel); color: var(--ink); font-weight: 400; line-height: 1.3; }
+.case b { display: block; } .case small { font-size: 13px; }
+.case.awake, .case.waiting { background: var(--work); color: #10223a; } .case.waiting { background: var(--wake); }
+.awake small, .waiting small { color: inherit; }
+.case.chosen { outline: 3px solid var(--ink); }
+aside { border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+#chat { display: grid; gap: 10px; margin: 12px 0; max-height: 46vh; overflow-y: auto; }
+.say { padding: 8px 12px; border-radius: 8px; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }
+.say.customer, .say.supervisor { background: var(--sky); color: var(--on-sky); margin-left: 32px; }
+.say.error { background: none; border: 2px solid var(--work); }
+.say small { display: block; } .customer small, .supervisor small { color: inherit; }
+textarea { width: 100%; padding: 10px; border: 1px solid var(--soft); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
+dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 14px 0 0; font-size: 14px; }
+dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+@media (max-width: 860px) { .columns { grid-template-columns: minmax(0, 1fr); } .worker { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div><h1>Case desk</h1><p id="summary">Loading the cases</p></div>
+    <div class="row">
+      <button id="new">New case</button>
+      <button id="fleet" class="plain">Open 12 cases at once</button>
+    </div>
+  </div>
+</header>
+<p id="problem" role="status" hidden></p>
+<main>
+  <section>
+    <h2>Workers, over the last 60 seconds</h2>
+    <div id="workers"></div>
+    <div class="row soft key">
+      <div class="row">
+        <span style="--c:var(--wake)">Waking up</span>
+        <span style="--c:var(--work)">Working on a message</span>
+        <span style="--c:var(--save)">Saving its memory to S3</span>
+      </div>
+      <div>Now is on the right</div>
+    </div>
+  </section>
+  <div class="columns">
+    <div>
+      <section id="waiting-box" hidden><h2>Waiting for a free worker</h2><div id="waiting" class="cases"></div></section>
+      <section id="awake-box" hidden><h2>Awake on a worker</h2><div id="awake" class="cases"></div></section>
+      <section><h2>Asleep in S3</h2><div id="asleep" class="cases"></div></section>
+    </div>
+    <aside>
+      <h2 id="name">New case</h2>
+      <p id="where" class="soft"></p>
+      <div id="chat" tabindex="0" aria-label="Conversation"></div>
+      <form id="form">
+        <label for="text" class="soft">Message from the customer</label>
+        <textarea id="text" rows="3" required></textarea>
+        <div class="row" style="margin-top:8px">
+          <button id="send">Send</button>
+          <button id="approve" type="button" hidden>Approve the refund</button>
+          <button id="read" type="button" class="plain" hidden>Wake it and read its memory</button>
+        </div>
+      </form>
+      <dl id="memory" hidden></dl>
+    </aside>
+  </div>
+</main>
+<script>
+const WINDOW = 60;
+const FIRST = "My tent from order NW-1042 arrived with a broken pole. I want a refund.";
+const FLEET = [
+  FIRST,
+  "The zip on my sleeping bag from order NW-1077 broke on the first night. I want my money back.",
+  "Where is my camp stove? The order number is NW-1103.",
+];
+const STATES = {
+  waiting: "waiting for a free worker", resuming: "waking up", running: "working",
+  suspending: "saving its memory to S3", suspended: "asleep in S3", crashed: "crashed",
+};
+const $ = (id) => document.getElementById(id);
+let data = null, clock = 0, chosen = "", drawnChat = "";
+
+// Everything from the server goes in as text, never as HTML
+function el(tag, attrs = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), attrs);
+  node.append(...children);
+  return node;
+}
+const seconds = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+const isAwake = (c) => ["resuming", "running", "suspending"].includes(c.state);
+
+async function call(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.detail ? JSON.stringify(result.detail) : response.statusText);
+  return result;
+}
+
+function problem(text) {
+  $("problem").textContent = text;
+  $("problem").hidden = !text;
+}
+
+async function act(work) {
+  try {
+    problem("");
+    await work();
+    await refresh();
+  } catch (e) {
+    problem(`That did not work: ${e.message}`);
+  }
+}
+
+// ---- Drawing ----
+
+// Updates the children in place. New ones on every poll would lose clicks and focus.
+const nodes = new WeakMap();
+function drawList(box, items, key, make, update) {
+  const old = nodes.get(box) ?? new Map();
+  const next = new Map(items.map((item) => [key(item), old.get(key(item)) ?? make(item)]));
+  for (const [k, node] of old) if (!next.has(k)) node.remove();
+  items.forEach((item, i) => {
+    const node = next.get(key(item));
+    if (box.children[i] !== node) box.insertBefore(node, box.children[i] ?? null);
+    update(node, item);
+  });
+  nodes.set(box, next);
+}
+
+function drawWorkers() {
+  const now = data.now + (performance.now() - clock) / 1000;
+  const percent = (from, to) => `${((to - from) / WINDOW) * 100}%`;
+  const makeWorker = (worker) => el("div", { className: "worker" },
+    el("div", {}, el("b"), el("small", {}, `pod ${worker.pod.split("-").pop()} on ${worker.node.split(".")[0]}`)),
+    el("div", { className: "track" }));
+  const makeStay = (s) => el("button", { className: "stay", title: s.case, onclick: () => choose(s.case) },
+    el("i", { className: "wake" }), el("i", { className: "work" }), el("i", { className: "save" }),
+    el("span", {}, s.case.replace("case-", "")));
+
+  drawList($("workers"), data.workers, (worker) => worker.pod, makeWorker, (row, worker) => {
+    const guest = data.cases.find((c) => isAwake(c) && c.worker === worker.pod);
+    row.querySelector("b").textContent = guest ? guest.case : "Free";
+    const stays = data.stays.filter((s) => s.worker === worker.pod && (s.asleep_at ?? now) > now - WINDOW);
+    drawList(row.lastChild, stays, (s) => s.case + s.woken_at, makeStay, (bar, s) => {
+      const end = s.asleep_at ?? now, answered = s.answered_at ?? now;
+      bar.style.right = percent(end, now);
+      bar.style.width = percent(s.woken_at, end);
+      [[s.woken_at, s.awake_at], [s.awake_at, answered], [answered, end]].forEach(([from, to], i) => {
+        bar.children[i].style.width = `${((to - from) / (end - s.woken_at)) * 100}%`;
+      });
+    });
+  });
+}
+
+function drawCases() {
+  const groups = { waiting: [], awake: [], asleep: [] };
+  for (const c of data.cases) groups[c.state === "waiting" ? "waiting" : isAwake(c) ? "awake" : "asleep"].push(c);
+  groups.waiting.sort((a, b) => a.waiting_since - b.waiting_since);
+  groups.asleep.sort((a, b) => Boolean(b.refund) - Boolean(a.refund));
+  for (const [group, cases] of Object.entries(groups)) {
+    const makeTile = (c) => el("button", { onclick: () => choose(c.case) },
+      el("b", {}, c.case.replace("case-", "")), el("small"));
+    drawList($(group), cases, (c) => c.case, makeTile, (tile, c) => {
+      tile.className = `case ${group}${c.case === chosen ? " chosen" : ""}`;
+      tile.lastChild.textContent = c.state === "waiting" ? `${Math.max(0, Math.round(data.now - c.waiting_since))} s`
+        : c.state === "suspended" ? ({ "waiting for approval": "needs approval", issued: "refund issued" }[c.refund] ?? "asleep")
+        : STATES[c.state] ?? c.state;
+    });
+  }
+  $("waiting-box").hidden = !groups.waiting.length;
+  $("awake-box").hidden = !groups.awake.length;
+  $("summary").textContent = `${data.cases.length} agents share ${data.workers.length} workers. `
+    + `${groups.asleep.length} asleep, ${groups.awake.length} awake, ${groups.waiting.length} waiting.`;
+}
+
+function drawChosen() {
+  const c = data.cases.find((other) => other.case === chosen);
+  const busy = c && c.state !== "suspended";
+  $("name").textContent = chosen || "New case";
+  $("where").textContent = !chosen ? "Every case gets its own agent. Each message calls Bedrock."
+    : c ? `This agent is ${STATES[c.state] ?? c.state}${isAwake(c) && c.worker ? `, on pod ${c.worker.split("-").pop()}` : ""}.`
+    : "This case is starting or was closed.";
+  $("send").disabled = $("approve").disabled = $("read").disabled = Boolean(busy);
+  $("approve").hidden = c?.refund !== "waiting for approval";
+  $("read").hidden = !c;
+
+  const key = chosen + JSON.stringify(data.chat);
+  if (key !== drawnChat) {
+    drawnChat = key;
+    const lines = data.chat.map(({ who, text, timings: t }) => el("div", { className: `say ${who}` }, text,
+      el("small", {}, t ? `Waited ${seconds(t.queued_ms)}, woke in ${seconds(t.wake_ms)}, worked ${seconds(t.turn_ms)}, asleep in ${seconds(t.sleep_ms)}` : who)));
+    if (c && !lines.length) lines.push(el("p", { className: "soft" }, "This page has no record of the conversation, but the agent does. Wake it to see what it remembers."));
+    $("chat").replaceChildren(...lines);
+    $("chat").scrollTop = $("chat").scrollHeight;
+  }
+
+  const m = chosen && data.memory;
+  $("memory").hidden = !m;
+  if (m) {
+    const facts = {
+      "Memory token": m.memory_token ?? "not set yet", "Turns": m.turns, "Messages in memory": m.messages_in_memory,
+      "Notes on disk": m.notes_on_disk.length,
+      "Refund": m.refund ? `$${m.refund.amount_usd}, ${m.refund.status}` : "none",
+    };
+    $("memory").replaceChildren(...Object.entries(facts).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, String(v))]));
+  }
+}
+
+// ---- Actions ----
+
+let asked = 0;
+async function refresh() {
+  const turn = ++asked;
+  const result = await call("GET", `/overview?case=${encodeURIComponent(chosen)}`);
+  if (turn !== asked) return;  // a newer request is on its way
+  data = result;
+  clock = performance.now();
+  drawWorkers();
+  drawCases();
+  drawChosen();
+}
+
+function choose(name) {
+  chosen = name;
+  $("text").value = name ? "Any news on my refund?" : FIRST;
+  refresh().catch((e) => problem(e.message));
+}
+
+$("new").onclick = () => { choose(""); $("text").focus(); };
+$("fleet").onclick = () => act(() => Promise.all(
+  Array.from({ length: 12 }, (_, i) => call("POST", "/cases?wait=false", { text: FLEET[i % FLEET.length] }))));
+$("approve").onclick = () => act(() => call("POST", `/cases/${chosen}/approval?wait=false`));
+$("read").onclick = () => act(() => call("GET", `/cases/${chosen}/state`));
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  $("send").disabled = true;
+  act(async () => {
+    if (chosen) await call("POST", `/cases/${chosen}/messages?wait=false`, { text });
+    else chosen = (await call("POST", "/cases?wait=false", { text })).case;
+    $("text").value = "";
+  }).finally(() => { if (!chosen) $("send").disabled = false; });
+};
+
+let lost = false;
+async function poll() {
+  try {
+    await refresh();
+    if (lost) problem("");
+    lost = false;
+  } catch (e) {
+    lost = true;
+    problem("Lost the connection to the desk. Is `make forward` still running?");
+  }
+  setTimeout(poll, 500);
+}
+$("text").value = FIRST;
+poll();
+setInterval(() => data && !lost && drawWorkers(), 100);
+</script>
+</body>
+</html>

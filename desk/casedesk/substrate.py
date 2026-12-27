@@ -133,6 +133,10 @@ class Substrate:
             if not token:
                 return actors
 
+    async def list_workers(self) -> list[pb.Worker]:
+        """Every worker of the install. There are few, so one page is enough."""
+        return list((await self._call("ListWorkers", pb.ListWorkersRequest())).workers)
+
     async def resume(self, name: str) -> None:
         try:
             await self._call(
