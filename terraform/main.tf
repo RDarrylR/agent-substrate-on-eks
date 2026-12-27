@@ -41,8 +41,10 @@ resource "aws_vpc_endpoint" "s3" {
 # EKS cluster
 #
 # A managed node group rather than Auto Mode. Substrate's node agent (atelet)
-# keeps sandboxes and snapshots in host paths and runs the node's own ECR
-# credential helper, so it needs nodes that allow both.
+# writes to host paths and runs the node's own ECR credential helper. Auto Mode
+# nodes run a locked down Bottlerocket, where that needs a different setup. This
+# demo hasn't been tried there. One fixed instance type also keeps the CPU
+# features the same, which a snapshot needs to be restored.
 # ------------------------------------------------------------------------------
 
 module "eks" {
