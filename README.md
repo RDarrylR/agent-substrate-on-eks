@@ -173,6 +173,8 @@ These are the main concerns to fix or accept first.
   workers on their own nodes, and don't mix customers that you have to keep apart.
 - Substrate's credential provider can read every Secret in the cluster. Its own settings
   limit agents to the `casedesk` namespace, but its Kubernetes permissions don't.
+- A new pod can use the network for a moment before its network policies are applied. The VPC
+  CNI has a strict mode that blocks everything until then.
 - The Kubernetes API endpoint is open to the internet by default. You still need AWS
   credentials to use it. Set `cluster_endpoint_cidrs` to your own IP range.
 - The database passwords are in the Terraform state. Use an encrypted remote backend.
@@ -185,9 +187,14 @@ These are the main concerns to fix or accept first.
 - There's one NAT gateway, and the database is in a single availability zone without deletion
   protection.
 - `case-desk` keeps its locks in memory, so it runs as one replica.
+- A snapshot doesn't undo anything outside of it. If an agent issues a refund and crashes before
+  its next snapshot, it could issue the refund again. The refunds here aren't real, but for real
+  ones keep the approvals and results in a database and use an idempotency key.
 - Memory can be lost when the CPU or sandbox version changes. If no worker matches the one
   that took the snapshot, Substrate restores the files only and starts the program again.
-  Keep one instance type, and write anything you can't lose to disk or a database.
+  A Substrate upgrade that drops an old sandbox version does the same. Keep one instance type,
+  and write anything you can't lose to a database.
+- Substrate finds the snapshots using its records in PostgreSQL, so both have to be backed up.
 - Substrate's chart is marked as a preview, for new installs only.
 
 ### Operations and cost
