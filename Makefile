@@ -43,7 +43,7 @@ demo-sleep:
 	python3 scripts/demo_sleep.py
 
 demo-fleet:
-	python3 scripts/desk.py fleet 12
+	python3 scripts/desk.py fleet 6
 
 logs:
 	kubectl logs -n casedesk deploy/case-desk -f

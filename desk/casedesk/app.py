@@ -31,7 +31,7 @@ substrate = Substrate(settings.atespace, resume_timeout=settings.startup_timeout
 # One turn at a time per case. These locks live in memory, so run one replica.
 locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 # First come, first served. Only the cases at the front ask Substrate for a worker,
-# so a hundred waiting cases do not flood its API.
+# so a long queue does not flood its API.
 front_of_queue = asyncio.Semaphore(8)
 last_turn: dict[str, dict] = {}
 ready = False
@@ -186,7 +186,7 @@ async def take_turn(
     name: str, path: str, body: dict | None, who: str, text: str, wait: bool
 ) -> dict:
     """One turn of the conversation. The page does not wait for the answer: a
-    browser opens only six connections at a time, and twelve cases need more."""
+    browser opens only six connections at a time, and a busy page needs more."""
 
     async def turn() -> dict:
         chats[name].append({"who": who, "text": text})

@@ -6,7 +6,7 @@
   python3 scripts/desk.py state case-1a2b3c    wakes the agent to read its memory
   python3 scripts/desk.py list                 does not wake anyone
   python3 scripts/desk.py close case-1a2b3c
-  python3 scripts/desk.py fleet 12             opens 12 cases at once
+  python3 scripts/desk.py fleet 6              opens 6 cases at once
 
 Needs `make forward` running in another terminal.
 """

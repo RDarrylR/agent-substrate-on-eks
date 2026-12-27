@@ -75,7 +75,7 @@ the model you set here, so cases that you opened with the old model can't answer
 
 ```sh
 make demo-sleep    # one refund case, asleep between every step
-make demo-fleet    # 12 cases at once on 2 workers
+make demo-fleet    # 6 cases at once on 2 workers
 
 python3 scripts/desk.py open "My tent from order NW-1042 has a broken pole."
 python3 scripts/desk.py list
@@ -90,9 +90,8 @@ RAM. If it is the same after a sleep, you are talking to the same process.
 
 With `make forward` running, open http://localhost:8080. The page shows the workers and
 which agent each one hosts, the cases that wait and the cases that sleep. You can open
-cases, talk to an agent and approve its refund. **Open 12 cases at once** is the quickest
-way to see agents take turns on two workers, and **Open 100** shows a long queue. Every
-case calls Bedrock.
+cases, talk to an agent and approve its refund. **Open 6 cases at once** is the quickest
+way to see agents take turns on two workers. Every case calls Bedrock.
 
 ### More than one agent per worker
 

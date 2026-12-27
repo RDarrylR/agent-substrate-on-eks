@@ -68,8 +68,7 @@ dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
     <div><h1>Case desk</h1><p id="summary">Loading the cases</p></div>
     <div class="row">
       <button id="new">New case</button>
-      <button class="plain fleet" value="12">Open 12 cases at once</button>
-      <button class="plain fleet" value="100">Open 100</button>
+      <button class="plain" id="fleet" value="6">Open 6 cases at once</button>
     </div>
   </div>
 </header>
@@ -284,7 +283,8 @@ function choose(name) {
 }
 
 $("new").onclick = () => { choose(""); $("text").focus(); };
-for (const button of document.querySelectorAll(".fleet")) button.onclick = () => act(async () => {
+$("fleet").onclick = () => act(async () => {
+  const button = $("fleet");
   // Four at a time, because a browser opens only six connections and the page needs one
   let next = 0;
   const open = async () => {
