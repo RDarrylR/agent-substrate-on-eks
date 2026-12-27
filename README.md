@@ -196,3 +196,8 @@ These are the main concerns to fix or accept first.
   logs.
 - Nothing limits how much Bedrock an agent can use. Set an AWS budget.
 - The nodes run all the time, even when every agent is asleep.
+
+## License
+
+My code is under the [MIT license](LICENSE). `desk/proto/ateapi.proto` comes from Agent
+Substrate and stays under the [Apache License 2.0](LICENSES/Apache-2.0.txt).
