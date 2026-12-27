@@ -25,7 +25,7 @@ locals {
     for dir in ["agent", "desk"] : dir => substr(sha256(join("", [
       for f in sort(fileset("${path.module}/../${dir}", "**")) :
       "${f}:${filesha256("${path.module}/../${dir}/${f}")}"
-      if !strcontains(f, "__pycache__")
+      if !strcontains(f, "__pycache__") && !endswith(f, ".DS_Store")
     ])), 0, 12)
   }
 }
