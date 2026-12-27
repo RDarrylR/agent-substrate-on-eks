@@ -31,7 +31,9 @@ button:disabled { opacity: .45; cursor: default; }
 
 .worker { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 16px; align-items: center; margin-top: 10px; }
 .worker b { display: block; }
+.tracks { display: grid; gap: 3px; }
 .track { position: relative; height: 58px; background: var(--panel); border-radius: 6px; overflow: hidden; }
+.many .track { height: 30px; }
 .stay { position: absolute; inset-block: 0; display: flex; padding: 0; min-height: 0; border-radius: 4px; overflow: hidden; background: none; color: #10223a; container-type: inline-size; }
 .stay i { flex: none; height: 100%; }
 .stay span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; white-space: nowrap; overflow: hidden; }
@@ -178,23 +180,27 @@ function drawWorkers() {
   const percent = (from, to) => `${((to - from) / WINDOW) * 100}%`;
   const makeWorker = (worker) => el("div", { className: "worker" },
     el("div", {}, el("b"), el("small", {}, `pod ${worker.pod.split("-").pop()} on ${worker.node.split(".")[0]}`)),
-    el("div", { className: "track" }));
+    el("div", { className: "tracks" }));
   const makeStay = (s) => el("button", { className: "stay", title: s.case, onclick: () => choose(s.case) },
     el("i", { className: "wake" }), el("i", { className: "work" }), el("i", { className: "save" }),
     el("span", {}, s.case.replace("case-", "")));
 
   drawList($("workers"), data.workers, (worker) => worker.pod, makeWorker, (row, worker) => {
-    const guest = data.cases.find((c) => isAwake(c) && c.worker === worker.pod);
-    row.querySelector("b").textContent = guest ? guest.case : "Free";
+    const guests = data.cases.filter((c) => isAwake(c) && c.worker === worker.pod);
+    const size = data.agents_per_worker;
+    row.classList.toggle("many", size > 1);
+    row.querySelector("b").textContent = size > 1 ? `${guests.length} of ${size} agents awake` : guests[0]?.case ?? "Free";
     const stays = data.stays.filter((s) => s.worker === worker.pod && (s.asleep_at ?? now) > now - WINDOW);
-    drawList(row.lastChild, stays, (s) => s.case + s.woken_at, makeStay, (bar, s) => {
+    const slots = Array.from({ length: size }, (_, slot) => slot);
+    drawList(row.lastChild, slots, (slot) => slot, () => el("div", { className: "track" }), (track, slot) =>
+      drawList(track, stays.filter((s) => s.slot === slot), (s) => s.case + s.woken_at, makeStay, (bar, s) => {
       const end = s.asleep_at ?? now, answered = s.answered_at ?? now;
       bar.style.right = percent(end, now);
       bar.style.width = percent(s.woken_at, end);
       [[s.woken_at, s.awake_at], [s.awake_at, answered], [answered, end]].forEach(([from, to], i) => {
         bar.children[i].style.width = `${((to - from) / (end - s.woken_at)) * 100}%`;
       });
-    });
+    }));
   });
 }
 
@@ -210,12 +216,13 @@ function drawCases() {
       tile.className = `case ${group}${c.case === chosen ? " chosen" : ""}`;
       tile.lastChild.textContent = c.state === "waiting" ? `${Math.max(0, Math.round(data.now - c.waiting_since))} s`
         : c.state === "suspended" ? ({ "waiting for approval": "needs approval", issued: "refund issued" }[c.refund] ?? "asleep")
-        : STATES[c.state] ?? c.state;
+        : c.state === "suspending" ? "saving to S3" : STATES[c.state] ?? c.state;
     });
   }
   $("waiting-box").hidden = !groups.waiting.length;
   $("awake-box").hidden = !groups.awake.length;
-  $("summary").textContent = `${data.cases.length} agents share ${data.workers.length} workers. `
+  $("summary").textContent = `${data.cases.length} agents share ${data.workers.length} workers`
+    + (data.agents_per_worker > 1 ? ` with room for ${data.agents_per_worker} each. ` : ". ")
     + `${groups.asleep.length} asleep, ${groups.awake.length} awake, ${groups.waiting.length} waiting.`;
 }
 

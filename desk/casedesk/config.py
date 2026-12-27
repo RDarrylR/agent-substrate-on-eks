@@ -30,6 +30,8 @@ class Settings:
     startup_timeout_seconds: int = field(
         default_factory=lambda: int(_env("STARTUP_TIMEOUT_SECONDS", "120"))
     )
+    # Set by the size of the worker pool. The desk only needs it to draw the page.
+    agents_per_worker: int = field(default_factory=lambda: int(_env("AGENTS_PER_WORKER", "1")))
     worker_wait_seconds: float = field(
         default_factory=lambda: float(_env("WORKER_WAIT_SECONDS", "300"))
     )

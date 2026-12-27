@@ -64,6 +64,8 @@ spec:
               value: {{ .Values.actor.memoryMiB | quote }}
             - name: STARTUP_TIMEOUT_SECONDS
               value: {{ .Values.actor.startupTimeoutSeconds | quote }}
+            - name: AGENTS_PER_WORKER
+              value: {{ .Values.agentsPerWorker | quote }}
             - name: WORKER_WAIT_SECONDS
               value: {{ .Values.workerWaitSeconds | quote }}
             {{- if .Values.stub.enabled }}

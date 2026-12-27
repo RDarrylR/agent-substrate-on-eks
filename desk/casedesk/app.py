@@ -133,6 +133,7 @@ async def run_awake(name: str, method: str, path: str, body: dict | None = None)
         awake = time.perf_counter()
         assignment = (await substrate.get_actor(name)).status.worker_assignment
         stay = {
+            "slot": free_slot(assignment.worker_pod),
             "case": name,
             "worker": assignment.worker_pod,
             "woken_at": time.time() - (time.perf_counter() - attempt_started),
@@ -166,6 +167,15 @@ async def run_awake(name: str, method: str, path: str, body: dict | None = None)
         last_turn[name] = {"worker": assignment.worker_pod, **timings}
         log.info("%s %s %s %s", name, path, assignment.worker_pod, timings)
         return {"case": name, **result, "worker": assignment.worker_pod, "timings": timings}
+
+
+def free_slot(worker: str) -> int:
+    """Which row of the worker the page draws an agent in. Substrate has no such
+    thing: to it, a worker is only an amount of CPU and memory."""
+    taken = {s["slot"] for s in stays if s["worker"] == worker and s["asleep_at"] is None}
+    free = set(range(settings.agents_per_worker)) - taken
+    # A worker can be free again just before the desk hears about it
+    return min(free, default=0)
 
 
 async def take_turn(
@@ -311,6 +321,7 @@ async def overview(case: str = "") -> dict:
 
     return {
         "now": time.time(),
+        "agents_per_worker": settings.agents_per_worker,
         "workers": sorted(
             (
                 {"pod": worker.worker_pod, "node": worker.node_name}

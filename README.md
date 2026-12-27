@@ -88,6 +88,19 @@ which agent each one hosts, the cases that wait and the cases that sleep. You ca
 cases, talk to an agent and approve its refund. **Open 12 cases at once** is the quickest
 way to see agents take turns on two workers.
 
+### More than one agent per worker
+
+By default a worker has room for one awake agent, which makes the turn-taking easy to see.
+Substrate can pack many into one worker, each in its own sandbox. To try that, set this in
+`terraform/terraform.tfvars` and run `make apply`:
+
+```hcl
+agents_per_worker = 4
+```
+
+Terraform makes the workers bigger to match, and the page draws one row per agent. The
+nodes need the memory: each worker requests 512 MiB for every agent it has room for.
+
 The page has no login, so keep it behind the port-forward. Its chat history is a copy in
 the desk's memory and is gone when the desk restarts. The agents remember on their own.
 

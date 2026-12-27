@@ -24,6 +24,8 @@ resource "helm_release" "casedesk" {
     region  = var.aws_region
     modelId = var.bedrock_model_id
     workers = var.agent_workers
+    # Sets the size of a worker, see charts/casedesk/templates/workerpool.yaml
+    agentsPerWorker = var.agents_per_worker
     images = {
       agent  = local.demo_images["agent"]
       desk   = local.demo_images["desk"]

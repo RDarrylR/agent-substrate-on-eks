@@ -10,3 +10,4 @@
 # node_count         = 2
 # bedrock_model_id   = "global.anthropic.claude-sonnet-5-6"
 # agent_workers      = 2
+# agents_per_worker  = 4

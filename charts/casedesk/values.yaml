@@ -9,8 +9,9 @@ images:
   # Must be the same Substrate build as the control plane.
   worker: ""
 
-# Warm sandbox slots. Each runs one agent at a time, however many cases exist.
+# Warm pods, and how many agents can be awake in each one at the same time
 workers: 2
+agentsPerWorker: 1
 
 actor:
   cpuMillicores: 1000

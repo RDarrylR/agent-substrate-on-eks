@@ -12,12 +12,13 @@ spec:
     - name: gvisor
   template:
     # Substrate packs actors into a worker until its limits are used up, and a
-    # worker without limits never fills up. One and a half times the size of an
-    # agent leaves room for exactly one, plus the work of waking it.
+    # worker without limits never fills up. Half an agent more CPU than the
+    # agents need leaves room for exactly that many, plus the work of waking them.
+    # The CPU request stays small, because agents mostly wait for the model.
     resources:
       requests:
         cpu: 250m
-        memory: {{ .Values.actor.memoryMiB }}Mi
+        memory: {{ mul (int .Values.actor.memoryMiB) (int .Values.agentsPerWorker) }}Mi
       limits:
-        cpu: {{ div (mul (int .Values.actor.cpuMillicores) 3) 2 }}m
-        memory: {{ mul (int .Values.actor.memoryMiB) 2 }}Mi
+        cpu: {{ div (mul (int .Values.actor.cpuMillicores) (add1 (mul 2 (int .Values.agentsPerWorker)))) 2 }}m
+        memory: {{ mul (int .Values.actor.memoryMiB) (add1 (int .Values.agentsPerWorker)) }}Mi

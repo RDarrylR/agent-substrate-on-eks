@@ -59,7 +59,18 @@ variable "bedrock_model_id" {
 }
 
 variable "agent_workers" {
-  description = "Warm sandbox slots. Each hosts one awake agent at a time, however many cases exist."
+  description = "Warm worker pods that host the agents that are awake"
   type        = number
   default     = 2
+}
+
+variable "agents_per_worker" {
+  description = "How many agents can be awake in one worker at the same time, each in its own sandbox"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.agents_per_worker >= 1 && floor(var.agents_per_worker) == var.agents_per_worker
+    error_message = "agents_per_worker must be a whole number of at least 1."
+  }
 }

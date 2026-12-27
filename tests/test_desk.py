@@ -183,3 +183,16 @@ def test_the_page_is_served():
     response = TestClient(desk.app).get("/")
     assert response.status_code == 200
     assert "<title>Case desk</title>" in response.text
+
+
+def test_agents_on_one_worker_get_their_own_rows(monkeypatch):
+    monkeypatch.setattr(desk, "settings", Settings(agents_per_worker=2))
+    monkeypatch.setattr(desk, "stays", [])
+    slots = []
+    for _ in range(3):
+        slots.append(desk.free_slot("w"))
+        desk.stays.append({"worker": "w", "slot": slots[-1], "asleep_at": None})
+    assert slots == [0, 1, 0]
+    desk.stays[1]["asleep_at"] = 1.0
+    assert desk.free_slot("w") == 1
+    assert desk.free_slot("other") == 0
